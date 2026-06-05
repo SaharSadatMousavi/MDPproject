@@ -36,13 +36,11 @@ def compute_policy(api):
     params = api.get_env_params()
     gamma = params['gamma']
 
- 
     THETA = 1e-5
     MAX_ITER = 1000
 
     states = api.get_all_states()
 
-  
     terminal_states = set()
     actions_cache = {}
 
@@ -52,52 +50,81 @@ def compute_policy(api):
         else:
             actions_cache[s] = api.get_possible_actions(s)
 
-   
-    V = {s: 0.0 for s in states}
-
-    
-    action_order = ('N', 'S', 'E', 'W')
-
-    
     trans_cache = {}
     reward_cache = {}
 
     for s in states:
         if s in terminal_states:
             continue
+
         for a in actions_cache[s]:
             trans = api.get_transitions(s, a)
-            trans_cache[(s, a)] = trans
-            reward_cache[(s, a)] = [(ns, p, api.get_reward(s, a, ns)) for ns, p in trans]
+            trans_cache[(s,a)] = trans
 
+            reward_cache[(s,a)] = [
+                (ns, p, api.get_reward(s,a,ns))
+                for ns,p in trans
+            ]
+
+    # ===== OPTIMIZATION START =====
    
+    pr_cache = {}
+    prob_cache = {}
+
+    for (s,a), trans in trans_cache.items():
+        pr_sum = 0.0
+        probs = []
+
+        for ns, p in trans:
+            r = api.get_reward(s,a,ns)
+            pr_sum += p * r
+            probs.append((ns, p))
+
+        pr_cache[(s,a)] = pr_sum
+        prob_cache[(s,a)] = probs
+    # ===== OPTIMIZATION END =====
+
+    V = {s:0.0 for s in states}
+
+    action_order = ('N','S','E','W')
+
     for _ in range(MAX_ITER):
+
         delta = 0.0
         new_V = V.copy()
 
         for s in states:
+
             if s in terminal_states:
                 new_V[s] = 0.0
                 continue
 
-            actions = actions_cache.get(s, ())
+            actions = actions_cache.get(s,())
             if not actions:
                 continue
 
             best_val = float('-inf')
 
             for a in action_order:
+
                 if a not in actions:
                     continue
 
-                q = 0.0
-                for ns, prob, reward in reward_cache[(s, a)]:
-                    q += prob * (reward + gamma * V[ns])
+                # ===== OPTIMIZATION START =====
+                q = pr_cache[(s,a)]
+
+                future = 0.0
+                for ns, p in prob_cache[(s,a)]:
+                    future += p * V[ns]
+
+                q += gamma * future
+                # ===== OPTIMIZATION END =====
 
                 if q > best_val:
                     best_val = q
 
             new_V[s] = best_val
+
             diff = abs(best_val - V[s])
             if diff > delta:
                 delta = diff
@@ -107,14 +134,14 @@ def compute_policy(api):
         if delta < THETA:
             break
 
-    
     policy = {}
 
     for s in states:
+
         if s in terminal_states:
             continue
 
-        actions = actions_cache.get(s, ())
+        actions = actions_cache.get(s,())
         if not actions:
             continue
 
@@ -122,18 +149,19 @@ def compute_policy(api):
         best_q = float('-inf')
 
         for a in action_order:
+
             if a not in actions:
                 continue
 
             q = 0.0
-            for ns, prob, reward in reward_cache[(s, a)]:
+            for ns, prob, reward in reward_cache[(s,a)]:
                 q += prob * (reward + gamma * V[ns])
 
             if q > best_q:
                 best_q = q
                 best_action = a
 
-        if best_action is not None:
+        if best_action:
             policy[s] = best_action
 
     return policy
