@@ -36,106 +36,104 @@ def compute_policy(api):
     params = api.get_env_params()
     gamma = params['gamma']
 
-    THETA = 1e-4
-    MAX_ITER = 500
+ 
+    THETA = 1e-5
+    MAX_ITER = 1000
 
     states = api.get_all_states()
 
-    V = {s: 0.0 for s in states}
-    policy = {}
+  
+    terminal_states = set()
+    actions_cache = {}
 
-    action_order = ['N', 'S', 'E', 'W']  # جدید: ترتیب ثابت برای اکشن‌ها جهت جلوگیری از رفتار تصادفی (tie-breaking)
+    for s in states:
+        if api.is_terminal(s):
+            terminal_states.add(s)
+        else:
+            actions_cache[s] = api.get_possible_actions(s)
 
    
-    # VALUE ITERATION
-  
-    for iteration in range(MAX_ITER):
+    V = {s: 0.0 for s in states}
 
+    
+    action_order = ('N', 'S', 'E', 'W')
+
+    
+    trans_cache = {}
+    reward_cache = {}
+
+    for s in states:
+        if s in terminal_states:
+            continue
+        for a in actions_cache[s]:
+            trans = api.get_transitions(s, a)
+            trans_cache[(s, a)] = trans
+            reward_cache[(s, a)] = [(ns, p, api.get_reward(s, a, ns)) for ns, p in trans]
+
+   
+    for _ in range(MAX_ITER):
         delta = 0.0
-
-        new_V = V.copy()  # تغییر: استفاده از کپی برای انجام آپدیت همزمان (Synchronous Update)
+        new_V = V.copy()
 
         for s in states:
-
-            if api.is_terminal(s):
+            if s in terminal_states:
                 new_V[s] = 0.0
                 continue
 
-            actions = api.get_possible_actions(s)
-
+            actions = actions_cache.get(s, ())
             if not actions:
                 continue
 
             best_val = float('-inf')
 
-            for a in action_order:  # تغییر: استفاده از ترتیب ثابت اکشن‌ها
-
+            for a in action_order:
                 if a not in actions:
                     continue
 
-                q = 0.0  # تغییر: محاسبه واضح مقدار Q برای خوانایی بیشتر
-
-                transitions = api.get_transitions(s, a)
-
-                for ns, prob in transitions:
-
-                    reward = api.get_reward(s, a, ns)
-
-                    q += prob * (reward + gamma * V[ns])  # تغییر: استفاده مستقیم از V[ns] به‌جای V.get
+                q = 0.0
+                for ns, prob, reward in reward_cache[(s, a)]:
+                    q += prob * (reward + gamma * V[ns])
 
                 if q > best_val:
                     best_val = q
 
             new_V[s] = best_val
+            diff = abs(best_val - V[s])
+            if diff > delta:
+                delta = diff
 
-            delta = max(delta, abs(best_val - V[s]))
-
-        V = new_V  # تغییر: اعمال آپدیت کامل بعد از پایان هر iteration
+        V = new_V
 
         if delta < THETA:
-            print(f"[policy.py] Converged in {iteration + 1} iterations (delta={delta:.2e})")
             break
-    else:
-        print(f"[policy.py] Reached MAX_ITER={MAX_ITER} (delta={delta:.2e})")
 
-  
-    # GREEDY POLICY EXTRACTION
-  
+    
+    policy = {}
+
     for s in states:
-
-        if api.is_terminal(s):
+        if s in terminal_states:
             continue
 
-        actions = api.get_possible_actions(s)
-
+        actions = actions_cache.get(s, ())
         if not actions:
             continue
 
         best_action = None
         best_q = float('-inf')
 
-        for a in action_order:  # تغییر: همان ترتیب ثابت برای پایداری policy
-
+        for a in action_order:
             if a not in actions:
                 continue
 
-            q = 0.0  # تغییر: محاسبه شفاف Q
-
-            transitions = api.get_transitions(s, a)
-
-            for ns, prob in transitions:
-
-                reward = api.get_reward(s, a, ns)
-
-                q += prob * (reward + gamma * V[ns])  # تغییر: استفاده مستقیم از مقدار V
+            q = 0.0
+            for ns, prob, reward in reward_cache[(s, a)]:
+                q += prob * (reward + gamma * V[ns])
 
             if q > best_q:
                 best_q = q
                 best_action = a
 
-        if best_action is not None:  # تغییر: شرط امن‌تر برای جلوگیری از خطا
+        if best_action is not None:
             policy[s] = best_action
-
-    print(f"[policy.py] Policy covers {len(policy)} states")
 
     return policy
