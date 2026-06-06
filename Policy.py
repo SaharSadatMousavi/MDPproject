@@ -1,61 +1,72 @@
 def compute_policy(api):
     params = api.get_env_params()
     gamma = params['gamma']
-   
-    THETA = 1e-7 
+    
+    # برای شکستن لوپ‌های لعنتی، دقت را بسیار بالا می‌بریم
+    THETA = 1e-9 
     MAX_ITER = 2000 
     
     states = api.get_all_states()
     terminal_states = [s for s in states if api.is_terminal(s)]
     
+    # مقداردهی اولیه: هدف پاداش مثبت دارد، بقیه صفر
     V = {s: 0.0 for s in states}
     
- 
-    cache = {}
+    # کش کردن برای سرعت و دقت در محاسبات احتمالی
+    transitions_cache = {}
     for s in states:
-        if s in terminal_states: continue
+        if api.is_terminal(s): continue
         for a in api.get_possible_actions(s):
-            cache[(s, a)] = api.get_transitions(s, a)
+            # خروجی get_transitions شامل احتمال و مقصد (حتی مقصد پورتال) است
+            transitions_cache[(s, a)] = api.get_transitions(s, a)
 
- 
-    for _ in range(MAX_ITER):
+    #  بدنه اصلی Value Iteration
+    for i in range(MAX_ITER):
         delta = 0
         for s in states:
-            if s in terminal_states: continue
+            if api.is_terminal(s): continue
             
             old_v = V[s]
-            action_values = []
+            best_q = float('-inf')
             
             for a in api.get_possible_actions(s):
-                q_value = 0
-                for next_s, prob in cache[(s, a)]:
-                    # محاسبه پاداش دقیق شامل هزینه قدم، دیوار، مدکیت و طوفان
+                current_q = 0
+                for next_s, prob in transitions_cache[(s, a)]:
+                    # پاداش شامل جریمه پورتال (-5) و جریمه دیوار و استورم است
                     reward = api.get_reward(s, a, next_s)
-                    q_value += prob * (reward + gamma * V[next_s])
-                action_values.append(q_value)
+                    
+                    # فرمول بل‌من: ارزش فعلی = پاداش لحظه‌ای + ارزش آتی با ضریب تخفیف
+                    current_q += prob * (reward + gamma * V[next_s])
+                
+                if current_q > best_q:
+                    best_q = current_q
             
-            if action_values:
-                V[s] = max(action_values)
-                delta = max(delta, abs(old_v - V[s]))
+            V[s] = best_q
+            delta = max(delta, abs(old_v - V[s]))
         
+        # اگر تغییرات ناچیز شد، یعنی به بهترین استراتژی رسیدیم
         if delta < THETA:
             break
 
-    
+    #  استخراج پالیسی نهایی با اولویت‌بندی جهت‌ها 
     policy = {}
     for s in states:
-        if s in terminal_states: continue
-        best_a = None
+        if api.is_terminal(s): continue
+        
+        best_a = 'N'
         max_q = float('-inf')
         
-     
+        # بررسی دقیق هر چهار جهت برای پیدا کردن بهترین Q-Value
         for a in ['N', 'S', 'E', 'W']:
-            if (s, a) not in cache: continue
-            q = sum(p * (api.get_reward(s, a, ns) + gamma * V[ns]) 
-                    for ns, p in cache[(s, a)])
-            if q > max_q:
-                max_q = q
+            if (s, a) not in transitions_cache: continue
+            
+            q_val = sum(p * (api.get_reward(s, a, ns) + gamma * V[ns]) 
+                        for ns, p in transitions_cache[(s, a)])
+            
+            if q_val > max_q:
+                max_q = q_val
                 best_a = a
+                
         policy[s] = best_a
         
     return policy
