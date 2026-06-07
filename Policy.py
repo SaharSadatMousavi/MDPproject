@@ -28,15 +28,14 @@ def compute_policy(api):
             is_next_terminal = api.is_terminal(next_state) or next_damage >= 5
            
             if base_reward <= -100 and not is_next_terminal:
-                reward -= 200  # جریمه برای فرار از طوفان ۳
+                reward -= 200
             elif base_reward <= -45 and not is_next_terminal:
-                reward -= 100   # جریمه کمتر برای طوفان ۱ و ۲
-            
+                reward -= 100
            
             if api.is_terminal(next_state) and next_damage < 5:
-                reward += 400  # پاداش  برای پایان موفقیت‌آمیز
+                reward += 400
             elif next_damage >= 5:
-                reward -= 400  # جریمه سنگین برای سقوط 
+                reward -= 400
             
             if r == nr and c == nc:
                 reward -= 50  
@@ -53,10 +52,7 @@ def compute_policy(api):
             if is_portal_jump:
                 if dist_next > dist_current:
                     reward -= 100
-                
             else:
-               
-               
                 if dist_next > dist_current and not is_next_terminal:
                     reward -= 0.5 
         
@@ -66,6 +62,8 @@ def compute_policy(api):
                 q += prob * (reward + GAMMA * V[next_state])
             
         return q
+
+    deltas_history = []
 
     for iteration in range(MAX_ITERS):
         delta = 0.0
@@ -90,6 +88,8 @@ def compute_policy(api):
             V[state] = max_q
             delta = max(delta, abs(old_v - V[state]))
             
+        deltas_history.append(delta)
+            
         if delta < THETA:
             print(f"Value Iteration converged after {iteration+1} iterations.")
             break
@@ -112,5 +112,15 @@ def compute_policy(api):
                 best_action = action
                 
         policy[state] = best_action
+
+    # فراخوانی ویژوالایز برای تولید تصاویر
+    try:
+        import visualize
+        print("Running visualizations...")
+        visualize.run_visualizations(api, V, policy, deltas_history)
+    except ImportError:
+        print("Visualization skipped: 'visualize.py' not found.")
+    except Exception as e:
+        print(f"Visualization error: {e}")
 
     return policy
